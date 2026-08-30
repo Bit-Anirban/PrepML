@@ -9,15 +9,18 @@ def get_scaling_recommendations(df: pd.DataFrame) -> pd.DataFrame:
         std = df[col].std()
         c_max = df[col].max()
         c_min = df[col].min()
-        
-        needs_scaling = "⭐ Yes" if (std > 10 or abs(c_max) > 100 or abs(c_min) > 100) else "No"
+        mean = df[col].mean()
+        skewness = df[col].skew()
+        kurtosis = df[col].kurtosis()
         
         recs.append({
             "Column": col,
             "Min": round(c_min, 2),
             "Max": round(c_max, 2),
             "Std Dev": round(std, 2),
-            "Needs Scaling?": needs_scaling
+            "Mean" : round(mean, 2),
+            "Skewness" : round(skewness, 2),
+            "Kurtosis" : round(kurtosis, 2)
         })
         
     return pd.DataFrame(recs)
@@ -72,3 +75,61 @@ def apply_scaling(engine, col: str, method: str):
         # 3. Log the actual operation
         engine.log_action(f"# Z-Score Standardization for {col} (In-Place)\n"
                           f"df['{col}'] = std_scaler.fit_transform(df[['{col}']])")
+
+def apply_transform(engine, col: str, method: str):
+    """Applies transformations like log, Box-Cox and Yeo-Johnson"""
+    
+    if method == 'Log':
+        from sklearn.preprocessing import FunctionTransformer
+        import numpy as np
+        
+        log_transformer = FunctionTransformer(func=np.log1p, inverse_func=np.expm1)
+        engine.clean_df[col] = log_transformer.fit_transform(engine.clean_df[[col]])
+
+        # FIXED: Added numpy import to the audit log strings
+        import_stmt= "from sklearn.preprocessing import FunctionTransformer"
+        init_stmt = "log_transformer = FunctionTransformer(func=np.log1p, inverse_func=np.expm1)"
+
+        if import_stmt not in engine.audit_log:
+            insert_idx = 0
+            for i, line in enumerate(engine.audit_log):
+                if line.startswith("import ") or line.startswith("from "):
+                    insert_idx = i + 1
+                    
+            engine.audit_log.insert(insert_idx, init_stmt)
+            engine.audit_log.insert(insert_idx, import_stmt)
+            
+        engine.log_action(f"# Log Transformation for {col} (In-Place)\n"
+                          f"df['{col}'] = log_transformer.fit_transform(df[['{col}']])")
+
+
+    elif method in ['Box-Cox', 'Yeo-Johnson']:
+        from sklearn.preprocessing import PowerTransformer
+        
+        method_str = method.lower()
+        var_name = "pt_boxcox" if method == "Box-Cox" else "pt_yeo"
+        
+        # FIXED: Raise ValueError instead of silent return so Streamlit can display st.error()
+        if method == 'Box-Cox' and (engine.clean_df[col] <= 0).any():
+            raise ValueError(f"Box-Cox requires strictly positive data (>0). Column '{col}' contains zero or negative values. Please use Yeo-Johnson instead.")
+            
+        pt = PowerTransformer(method=method_str)
+        engine.clean_df[col] = pt.fit_transform(engine.clean_df[[col]])
+        
+        import_stmt = "from sklearn.preprocessing import PowerTransformer"
+        init_stmt = f"{var_name} = PowerTransformer(method='{method_str}')"
+        
+        insert_idx = 0
+        for i, line in enumerate(engine.audit_log):
+            if line.startswith("import ") or line.startswith("from "):
+                insert_idx = i + 1
+                
+        if import_stmt not in engine.audit_log:
+            engine.audit_log.insert(insert_idx, import_stmt)
+            insert_idx += 1 
+            
+        if init_stmt not in engine.audit_log:
+            engine.audit_log.insert(insert_idx, init_stmt)
+            
+        engine.log_action(f"# {method} Transformation for {col} (In-Place)\n"
+                          f"df['{col}'] = {var_name}.fit_transform(df[['{col}']])")

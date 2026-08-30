@@ -1,5 +1,6 @@
 import streamlit as st
-from engine.scaler2 import get_scaling_recommendations, apply_scaling
+from engine.scaler2 import get_scaling_recommendations, apply_scaling, apply_transform
+import time
 
 def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
     
@@ -129,43 +130,86 @@ def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
                         engine.cap_outliers_iqr(oc)
                         st.rerun()
 
+            with st.expander("✂️ Extract Data (Regex)"):
+                ext_col = st.selectbox("Extract from:", engine.get_object_columns(), key="ext_col")
+                ext_pattern = st.text_input("Pattern to extract:", placeholder=r"e.g., \d+ (Extracts numbers)")
+                new_col_name = st.text_input("New Column Name:", placeholder="e.g., Extracted_Numbers")
+                
+                # NEW: Checkbox to control fallback behavior
+                keep_orig = st.checkbox("Keep original text if no match (Otherwise returns NaN)", value=False)
+                
+                if st.button("Extract to New Column", type="primary"):
+                    if ext_pattern and new_col_name:
+                        try:
+                            engine.apply_regex_extraction(ext_col, ext_pattern, new_col_name, keep_orig)
+                            st.toast(f"✅ Extracted data into `{new_col_name}`!")
+                            import time
+                            time.sleep(0.3)
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Extraction Error: {str(e)}")
+                    else:
+                        st.warning("Please provide both a pattern and a new column name.")
 
     # --- TAB 4: SCALING STUDIO ---
     with tab_scale:
 
         st.subheader("Data Scaling & Normalization")
-        st.caption("Create scaled versions of your numerical columns")
+        st.caption("Analyze distributions and apply scaling or transformations to numerical columns.")
         
         num_cols = engine.get_numerical_columns()
         
         if num_cols:
-            col_recs, col_apply = st.columns([1.5, 1])
+            # Added gap="large" for better visual breathing room
+            col_recs, col_apply = st.columns([1.5, 1], gap="large") 
             
             with col_recs:
-                st.markdown("##### AI Scaling Recommendations")
-                st.caption("Columns with high variance or large numbers can disrupt ML models.")
-                recs_df = get_scaling_recommendations(df)
-                
-                def highlight_yes(val):
-                    return 'background-color: rgba(46, 204, 113, 0.2)' if val == ' Yes ' else ''
-                    
-                st.dataframe(recs_df.style.map(highlight_yes, subset=['Needs Scaling?']), use_container_width=True, hide_index=True)
+                st.markdown("##### Distribution Analysis")
+                st.caption("Review min/max limits, skewness, and kurtosis to decide on the best approach.")
+                # Ensure you are passing the live clean_df
+                recs_df = get_scaling_recommendations(engine.clean_df) 
+                st.dataframe(recs_df, use_container_width=True, hide_index=True)
                 
             with col_apply:
                 st.markdown("##### Apply Transformation")
-                sc_col = st.selectbox("Select Column to Scale:", num_cols)
-                sc_method = st.radio("Scaling Method:", [
-                    "Min-Max Normalization (0 to 1)", 
-                    "Standardization (Z-Score)"
-                ])
                 
-                if st.button("Scale Data", type="primary", use_container_width=True):
-                    apply_scaling(engine, sc_col, sc_method)
-                    st.success(f"Scaled the given Column {sc_col}!")
-                    st.rerun()
+                sc_col = st.selectbox("Select Column:", num_cols)
+                transform_type = st.selectbox("Objective:", ["Scaling (Magnitude)", "Transformation (Skewness)"])
+
+                if transform_type == "Scaling (Magnitude)":
+                    # Matches the exact strings expected by your apply_scaling() function
+                    sc_method = st.radio("Method:", [
+                        "Min-Max Normalization (0 to 1)", 
+                        "Standardization (Z-Score)"
+                    ], help="Min-Max keeps bounds strict. Z-Score centers around 0 and handles outliers better.")
                     
+                    # Dynamic button text
+                    button_label = "Apply Min-Max" if "Min-Max" in sc_method else "Apply Z-Score"
+                    
+                    if st.button(button_label, type="primary", use_container_width=True):
+                        apply_scaling(engine, sc_col, sc_method)
+                        st.toast(f"✅ Successfully scaled `{sc_col}`!")
+                        time.sleep(0.3) # Brief pause so the toast registers before reload
+                        st.rerun()
+                        
+                else:
+                    sc_method = st.radio("Method:", ["Log", "Box-Cox", "Yeo-Johnson"], 
+                                        help="Log: Best for right-skewed data > 0. Box-Cox: Strict > 0. Yeo-Johnson: Handles <= 0.")
+                    
+                    if st.button(f"Apply {sc_method}", type="primary", use_container_width=True):
+                        try:
+                            apply_transform(engine, sc_col, sc_method)
+                            st.toast(f"✅ Successfully applied {sc_method} to `{sc_col}`!")
+                            time.sleep(0.3)
+                            st.rerun()
+                        except ValueError as e:
+                            # Specific catch for the Box-Cox <= 0 error you added
+                            st.error(str(e))
+                        except Exception as e:
+                            st.error(f"Transformation failed: {str(e)}")
+
             st.divider()
-            st.markdown("##### Live Data Preview (Scroll Right)")
+            st.markdown("##### Live Data Preview")
             st.dataframe(engine.clean_df.head(10), use_container_width=True)
         else:
             st.warning("No numerical columns found to scale.")

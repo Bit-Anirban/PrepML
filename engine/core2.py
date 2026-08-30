@@ -47,9 +47,13 @@ class DataCleanerEngine:
 
     # --- CLEANING UTILITIES ---
     def standardize_column_names(self):
-        new_cols = self.clean_df.columns.str.lower().str.replace(' ', '_').str.replace(r'[^a-z0-9_]', '', regex=True)
+        """Converts camelCase/PascalCase to snake_case, spaces to underscores, and cleans special chars."""
+        # Insert '_' between lowercase/number and Uppercase, lowercases it, then handles spaces and symbols
+        new_cols = self.clean_df.columns.str.replace(r'([a-z0-9])([A-Z])', r'\1_\2', regex=True).str.lower().str.replace(r'\s+', '_', regex=True).str.replace(r'[^a-z0-9_]', '', regex=True)
         self.clean_df.columns = new_cols
-        self.log_action("df.columns = df.columns.str.lower().str.replace(' ', '_').str.replace(r'[^a-z0-9_]', '', regex=True)")
+        
+        # Log it (double slashes for the regex so the exported code writes correctly)
+        self.log_action("df.columns = df.columns.str.replace(r'([a-z0-9])([A-Z])', r'\\1_\\2', regex=True).str.lower().str.replace(r'\\s+', '_', regex=True).str.replace(r'[^a-z0-9_]', '', regex=True)")
 
     def remove_duplicates(self):
         self.clean_df.drop_duplicates(inplace=True)
@@ -243,3 +247,42 @@ class DataCleanerEngine:
                     code_lines.append(f"df['{col}'] = df['{col}'].fillna({mode_val})")
                     
         self.log_action("\n".join(code_lines))
+
+    def apply_regex_extraction(self, col: str, pattern: str, new_col: str, keep_original: bool = False):
+        """Extracts regex pattern from a column into a new column. Handles missing matches based on user preference."""
+        import numpy as np
+        
+        # Ensure capture groups exist
+        safe_pattern = pattern if '(' in pattern else f"({pattern})"
+        
+        # Track nulls and force to string
+        original_nulls = self.clean_df[col].isna()
+        string_series = self.clean_df[col].astype(str)
+        
+        # Extract the pattern
+        extracted = string_series.str.extract(safe_pattern, expand=False)
+        
+        # Fill missing matches with the original string if the user requested it
+        if keep_original:
+            extracted = extracted.fillna(string_series)
+            
+        # Restore original NaNs
+        self.clean_df[new_col] = extracted.where(~original_nulls, other=np.nan)
+        
+        # Audit log formulation
+        code_str = (
+            f"# Extracted regex pattern from '{col}' into new column '{new_col}'\n"
+            f"original_nulls = df['{col}'].isna()\n"
+            f"extracted = df['{col}'].astype(str).str.extract(r'{safe_pattern}', expand=False)\n"
+        )
+        
+        if keep_original:
+            code_str += f"extracted = extracted.fillna(df['{col}'].astype(str))\n"
+            
+        code_str += f"df['{new_col}'] = extracted.where(~original_nulls, other=np.nan)"
+        
+        # Add numpy import to audit log if missing
+        if "import numpy as np" not in self.audit_log:
+            self.audit_log.insert(0, "import numpy as np")
+        
+        self.log_action(code_str)
