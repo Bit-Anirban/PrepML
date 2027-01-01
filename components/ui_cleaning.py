@@ -18,7 +18,7 @@ def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
         st.divider()
         
         # Render the upgraded diagnostics table
-        st.dataframe(engine.get_column_diagnostics(), use_container_width=True, hide_index=True)
+        st.dataframe(engine.get_column_diagnostics(), width="stretch", hide_index=True)
 
     # --- TAB 2: PRUNER ---
     with tab_prune:
@@ -33,7 +33,7 @@ def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
             rec_df = engine.get_prune_recommendations(missing_thresh=missing_thresh)
             
             if not rec_df.empty:
-                st.dataframe(rec_df, use_container_width=True, hide_index=True)
+                st.dataframe(rec_df, width="stretch", hide_index=True)
                 cols_to_drop = st.multiselect("Select recommended columns to drop:", rec_df["Column"].unique(), key="auto_drop")
                 if st.button("Drop Recommended", type="primary") and cols_to_drop:
                     engine.drop_columns(cols_to_drop)
@@ -62,19 +62,19 @@ def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
         with col_data:
             st.markdown("##### Live Data Preview")
             st.caption("Watch your dataset change in real-time as you apply cleaning steps.")
-            st.dataframe(engine.clean_df.head(15), use_container_width=True)
+            st.dataframe(engine.clean_df.head(15), width="stretch")
 
         with col_tools:
             st.markdown("##### Utilities")
             
             with st.expander("🏷️ Structure & Format", expanded=True):
                 st.markdown("**Standardize Column Names**")
-                if st.button("Standardize Names", use_container_width=True): 
+                if st.button("Standardize Names", width="stretch"): 
                     engine.standardize_column_names()
                     st.rerun()
                 st.divider()
                 st.markdown("**Remove Duplicates**")
-                if st.button("Remove Duplicates", use_container_width=True): 
+                if st.button("Remove Duplicates", width="stretch"): 
                     engine.remove_duplicates()
                     st.rerun()
 
@@ -91,7 +91,7 @@ def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
                     with qf_col1:
                         qf_num_strat = st.radio("Numerical strategy:", ["mean", "median"], horizontal=True)
                     with qf_col2:
-                        if st.button("Auto-Fill", type="primary", use_container_width=True):
+                        if st.button("Auto-Fill", type="primary", width="stretch"):
                             engine.quick_fill_missing(qf_num_strat)
                             st.rerun()
                             
@@ -102,7 +102,7 @@ def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
                     mc = st.selectbox("Column to fix:", miss_cols)
                     strat = st.radio("Strategy:", ["Drop Missing Rows", "Fill with Mean", "Fill with Mode", "Custom Fill"])
                     cv = st.text_input("Custom value:") if strat == "Custom Fill" else None
-                    if st.button("Apply Imputation", use_container_width=True): 
+                    if st.button("Apply Imputation", width="stretch"): 
                         engine.handle_missing(mc, strat, cv)
                         st.rerun()
                 else: 
@@ -110,13 +110,13 @@ def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
 
             with st.expander("📅 Types & Parsing"):
                 snc = st.selectbox("Text Column to Numeric:", [""] + engine.get_object_columns(), key="snc")
-                if snc and st.button("Clean String", use_container_width=True): 
+                if snc and st.button("Clean String", width="stretch"): 
                     engine.clean_string_to_numeric(snc)
                     st.rerun()
                 st.divider()
                 dtc = st.selectbox("Date Column:", [""] + engine.get_object_columns(), key="dtc")
                 ext = st.checkbox("Extract Y/M/D")
-                if dtc and st.button("Parse Date", use_container_width=True): 
+                if dtc and st.button("Parse Date", width="stretch"): 
                     engine.parse_datetime(dtc, ext)
                     st.rerun()
 
@@ -126,7 +126,7 @@ def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
                     oc = st.selectbox("Analyze Outliers:", num_cols)
                     info = engine.get_outlier_info(oc)
                     st.info(f"Thresholds: {info['lower_bound']:.2f} to {info['upper_bound']:.2f} \n\n **Outliers Detected: {info['outlier_count']}**")
-                    if info['outlier_count'] > 0 and st.button("Cap Outliers", use_container_width=True): 
+                    if info['outlier_count'] > 0 and st.button("Cap Outliers", width="stretch"): 
                         engine.cap_outliers_iqr(oc)
                         st.rerun()
 
@@ -168,7 +168,7 @@ def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
                 st.caption("Review min/max limits, skewness, and kurtosis to decide on the best approach.")
                 # Ensure you are passing the live clean_df
                 recs_df = get_scaling_recommendations(engine.clean_df) 
-                st.dataframe(recs_df, use_container_width=True, hide_index=True)
+                st.dataframe(recs_df, width="stretch", hide_index=True)
                 
             with col_apply:
                 st.markdown("##### Apply Transformation")
@@ -186,7 +186,7 @@ def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
                     # Dynamic button text
                     button_label = "Apply Min-Max" if "Min-Max" in sc_method else "Apply Z-Score"
                     
-                    if st.button(button_label, type="primary", use_container_width=True):
+                    if st.button(button_label, type="primary", width="stretch"):
                         apply_scaling(engine, sc_col, sc_method)
                         st.toast(f"✅ Successfully scaled `{sc_col}`!")
                         time.sleep(0.3) # Brief pause so the toast registers before reload
@@ -196,7 +196,7 @@ def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
                     sc_method = st.radio("Method:", ["Log", "Box-Cox", "Yeo-Johnson"], 
                                         help="Log: Best for right-skewed data > 0. Box-Cox: Strict > 0. Yeo-Johnson: Handles <= 0.")
                     
-                    if st.button(f"Apply {sc_method}", type="primary", use_container_width=True):
+                    if st.button(f"Apply {sc_method}", type="primary", width="stretch"):
                         try:
                             apply_transform(engine, sc_col, sc_method)
                             st.toast(f"✅ Successfully applied {sc_method} to `{sc_col}`!")
@@ -210,6 +210,6 @@ def render(engine, tab_profile, tab_prune, tab_clean, tab_scale):
 
             st.divider()
             st.markdown("##### Live Data Preview")
-            st.dataframe(engine.clean_df.head(10), use_container_width=True)
+            st.dataframe(engine.clean_df.head(10), width="stretch")
         else:
             st.warning("No numerical columns found to scale.")

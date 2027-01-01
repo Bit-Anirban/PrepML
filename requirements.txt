@@ -6,5 +6,9 @@ streamlit
 scikit-learn
 matplotlib
 
+# AI Assistant SDKs - only used when the user pastes their own API key (the app works fully offline without a key)
+openai       # Gemini, Groq and OpenAI (Gemini & Groq have free tiers)
+anthropic    # Claude
+
 # Test and development dependencies
 pytest

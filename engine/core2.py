@@ -2,6 +2,15 @@ import pandas as pd
 import numpy as np
 from scipy import stats
 
+
+def _py_literal(val) -> str:
+    """Formats a value as valid Python source for the exported audit log.
+    numpy scalars are unwrapped first, otherwise numpy 2 would emit np.float64(3.0)."""
+    if isinstance(val, np.generic):
+        val = val.item()
+    return repr(val)
+
+
 class DataCleanerEngine:
     def __init__(self, df: pd.DataFrame, file_name: str = "data.csv"):
         self.raw_df = df.copy()
@@ -67,10 +76,14 @@ class DataCleanerEngine:
             mean_val = self.clean_df[col].mean()
             self.clean_df[col] = self.clean_df[col].fillna(mean_val)
             self.log_action(f"df['{col}'] = df['{col}'].fillna({mean_val})")
+        elif strategy == "Fill with Median":
+            median_val = self.clean_df[col].median()
+            self.clean_df[col] = self.clean_df[col].fillna(median_val)
+            self.log_action(f"df['{col}'] = df['{col}'].fillna({median_val})")
         elif strategy == "Fill with Mode":
             mode_val = self.clean_df[col].mode()[0]
             self.clean_df[col] = self.clean_df[col].fillna(mode_val)
-            self.log_action(f"df['{col}'] = df['{col}'].fillna('{mode_val}')")
+            self.log_action(f"df['{col}'] = df['{col}'].fillna({_py_literal(mode_val)})")
         elif strategy == "Custom Fill":
             self.clean_df[col] = self.clean_df[col].fillna(custom_val)
             self.log_action(f"df['{col}'] = df['{col}'].fillna('{custom_val}')")
@@ -284,5 +297,41 @@ class DataCleanerEngine:
         # Add numpy import to audit log if missing
         if "import numpy as np" not in self.audit_log:
             self.audit_log.insert(0, "import numpy as np")
-        
+
         self.log_action(code_str)
+
+    # --- AUTOPILOT HELPERS ---
+    def replace_placeholders_with_nan(self, col: str, tokens: list):
+        """Turns disguised missing values ('?', 'N/A', '-', ...) into real NaNs so
+        downstream type detection and imputation can see them."""
+        if pd.api.types.is_numeric_dtype(self.clean_df[col]):
+            # Numeric sentinels such as 0 or 9999 - compare as numbers, not strings
+            nums = [float(t) for t in tokens if str(t).strip().lstrip("-").replace(".", "", 1).isdigit()]
+            self.clean_df.loc[self.clean_df[col].isin(nums), col] = np.nan
+            self.log_action(f"df.loc[df['{col}'].isin({nums!r}), '{col}'] = np.nan")
+            return
+        lowered = [t.strip().lower() for t in tokens]
+        mask = self.clean_df[col].astype(str).str.strip().str.lower().isin(lowered) & self.clean_df[col].notna()
+        self.clean_df.loc[mask, col] = np.nan
+        self.log_action(
+            f"df.loc[df['{col}'].astype(str).str.strip().str.lower().isin({lowered!r}) & df['{col}'].notna(), '{col}'] = np.nan"
+        )
+
+    def map_boolean(self, col: str):
+        """Maps yes/no, true/false, y/n, t/f strings to 1/0."""
+        mapping = {"yes": 1, "y": 1, "true": 1, "t": 1, "no": 0, "n": 0, "false": 0, "f": 0}
+        self.clean_df[col] = self.clean_df[col].astype(str).str.strip().str.lower().map(mapping).astype(float)
+        self.log_action(f"df['{col}'] = df['{col}'].astype(str).str.strip().str.lower().map({mapping!r}).astype(float)")
+
+    def frequency_encode(self, col: str):
+        """Replaces each category with its relative frequency - keeps high-cardinality
+        columns usable without exploding the feature count like one-hot would."""
+        freq = self.clean_df[col].value_counts(normalize=True)
+        self.clean_df[col] = self.clean_df[col].map(freq).astype(float)
+        self.log_action(f"df['{col}'] = df['{col}'].map(df['{col}'].value_counts(normalize=True)).astype(float)")
+
+    def add_missing_indicator(self, col: str):
+        """Adds a 0/1 flag column so the model can still learn from *where* data was missing after imputation."""
+        new_col = f"{col}_was_missing"
+        self.clean_df[new_col] = self.clean_df[col].isna().astype(int)
+        self.log_action(f"df['{new_col}'] = df['{col}'].isna().astype(int)")

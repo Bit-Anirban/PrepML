@@ -1,0 +1,14 @@
+# Accent colour for both modes - the app still follows the user's light/dark system setting
+[theme.light]
+primaryColor = "#7C5CFF"
+
+[theme.dark]
+primaryColor = "#8B6CFF"
+
+[client]
+# Hides the developer "Deploy" button and menu clutter for end users
+toolbarMode = "minimal"
+
+[browser]
+# Don't send Streamlit usage telemetry - PrepML is privacy-first
+gatherUsageStats = false

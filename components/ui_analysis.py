@@ -28,11 +28,11 @@ def render(engine, tab_target, tab_ml, tab_export):
                 with c1:
                     st.markdown("##### Categorical Predictors")
                     if not cat_df.empty:
-                        st.dataframe(cat_df.style.background_gradient(subset=["Score"], cmap="Purples"), use_container_width=True, hide_index=True)
+                        st.dataframe(cat_df.style.background_gradient(subset=["Score"], cmap="Purples"), width="stretch", hide_index=True)
                 with c2:
                     st.markdown("##### Numerical Predictors")
                     if not num_df.empty:
-                        st.dataframe(num_df.style.background_gradient(subset=["Score"], cmap="Blues"), use_container_width=True, hide_index=True)
+                        st.dataframe(num_df.style.background_gradient(subset=["Score"], cmap="Blues"), width="stretch", hide_index=True)
             else:
                 st.warning("Insufficient cleaned data or variance to compute dependencies.")
         else:
@@ -46,7 +46,10 @@ def render(engine, tab_target, tab_ml, tab_export):
         
         all_cols = engine.get_all_columns()
         if len(all_cols) > 1:
-            ml_target = st.selectbox("What column are you trying to predict?", options=all_cols, index=len(all_cols)-1, key="ml_target")
+            # Default to the target chosen in Autopilot, if any
+            ap_target = st.session_state.get("ap_target")
+            target_idx = all_cols.index(ap_target) if ap_target in all_cols else len(all_cols)-1
+            ml_target = st.selectbox("What column are you trying to predict?", options=all_cols, index=target_idx, key="ml_target")
             st.divider()
             
             target_info = engine.detect_target_type(ml_target)
@@ -63,7 +66,12 @@ def render(engine, tab_target, tab_ml, tab_export):
             
             # Fetch the valid models based on the task type (Regression vs Classification)
             available_models = get_available_models(is_classification)
-            model_choice = st.selectbox("Select Algorithm:", available_models)
+            # Preselect the model that won the Autopilot benchmark, if any
+            recommended = st.session_state.get("recommended_model")
+            model_idx = available_models.index(recommended) if recommended in available_models else 0
+            model_choice = st.selectbox("Select Algorithm:", available_models, index=model_idx)
+            if recommended in available_models:
+                st.caption(f"🏆 Preselected **{recommended}** - the Autopilot benchmark winner.")
             
             # --- DYNAMIC HYPERPARAMETER UI ---
             param_specs = get_model_param_spec(model_choice)
